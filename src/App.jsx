@@ -179,10 +179,14 @@ export default function App() {
     }
   };
 
-  const handleDelete = async (id) => {
+  const handleDelete = async (item) => {
+    if (item.status === 'Approved') {
+      setMsg('Approved requests cannot be deleted.');
+      return;
+    }
     setMsg('');
     try {
-      await deleteDoc(doc(db, 'leaveRequests', id));
+      await deleteDoc(doc(db, 'leaveRequests', item.id));
       setMsg('Request deleted.');
     } catch (err) {
       setMsg(`Delete error: ${err.message}`);
@@ -332,28 +336,40 @@ export default function App() {
         <p>No leave requests yet.</p>
       ) : (
         <ul style={{ paddingLeft: 18 }}>
-          {leaves.map((item) => (
-            <li
-              key={item.id}
-              style={{
-                marginBottom: 12,
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'flex-start',
-                gap: 12,
-              }}
-            >
-              <div>
-                <strong>{item.leaveType}</strong> ({item.startDate} to {item.endDate}
-                {item.totalDays ? ` • ${item.totalDays}d` : ''}) — {item.status}
-                <br />
-                <small>{item.reason}</small>
-              </div>
-              <button type="button" onClick={() => handleDelete(item.id)}>
-                Delete
-              </button>
-            </li>
-          ))}
+          {leaves.map((item) => {
+            const isApproved = item.status === 'Approved';
+            return (
+              <li
+                key={item.id}
+                style={{
+                  marginBottom: 12,
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'flex-start',
+                  gap: 12,
+                }}
+              >
+                <div>
+                  <strong>{item.leaveType}</strong> ({item.startDate} to {item.endDate}
+                  {item.totalDays ? ` • ${item.totalDays}d` : ''}) — {item.status}
+                  <br />
+                  <small>{item.reason}</small>
+                </div>
+                <button
+                  type="button"
+                  disabled={isApproved}
+                  onClick={() => handleDelete(item)}
+                  title={isApproved ? 'Approved requests cannot be deleted' : 'Delete request'}
+                  style={{
+                    opacity: isApproved ? 0.5 : 1,
+                    cursor: isApproved ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  Delete
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
 
