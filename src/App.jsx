@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
+  sendPasswordResetEmail,
   signOut,
   onAuthStateChanged,
 } from 'firebase/auth';
@@ -80,6 +81,7 @@ export default function App() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState('');
+  const [resetting, setResetting] = useState(false);
 
   // Signup profile fields
   const [userName, setUserName] = useState('');
@@ -236,6 +238,24 @@ export default function App() {
     }
   };
 
+  const handlePasswordReset = async () => {
+    setAuthError('');
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      setAuthError('আগে Email বক্সে আপনার ইমেইল লিখুন, তারপর Forgot Password চাপুন।');
+      return;
+    }
+    setResetting(true);
+    try {
+      await sendPasswordResetEmail(auth, cleanEmail);
+      setAuthError('পাসওয়ার্ড রিসেট লিংক পাঠানো হয়েছে। Inbox ও Spam ফোল্ডার চেক করুন।');
+    } catch (err) {
+      setAuthError(err.message);
+    } finally {
+      setResetting(false);
+    }
+  };
+
   const handleLeaveSubmit = async (e) => {
     e.preventDefault();
     if (submitting) return;
@@ -378,6 +398,16 @@ export default function App() {
             {mode === 'login' ? 'Sign In' : 'Create Account'}
           </button>
         </form>
+        {mode === 'login' && (
+          <button
+            type="button"
+            disabled={resetting}
+            onClick={handlePasswordReset}
+            style={{ marginTop: 8, width: '100%' }}
+          >
+            {resetting ? 'Sending reset link...' : 'Forgot Password?'}
+          </button>
+        )}
         {authError && <p style={{ color: 'crimson' }}>{authError}</p>}
         <button
           type="button"
