@@ -75,6 +75,11 @@ function writeCachedProfile(uid, data) {
   }
 }
 
+function escapeCsvCell(val) {
+  const str = String(val ?? '');
+  return `"${str.replace(/"/g, '""')}"`;
+}
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [mode, setMode] = useState('login');
@@ -100,6 +105,8 @@ export default function App() {
   const [leaves, setLeaves] = useState([]);
   const [teamLeaves, setTeamLeaves] = useState([]);
   const [managerFilter, setManagerFilter] = useState('All');
+  const [filterFrom, setFilterFrom] = useState('');
+  const [filterTo, setFilterTo] = useState('');
   const [msg, setMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [updatingId, setUpdatingId] = useState('');
@@ -337,6 +344,76 @@ export default function App() {
     }
   };
 
+  const dateFilteredTeamLeaves = teamLeaves.filter((item) => {
+    if (filterFrom && (item.endDate || '') < filterFrom) return false;
+    if (filterTo && (item.startDate || '') > filterTo) return false;
+    return true;
+  });
+
+  const filteredTeamLeaves =
+    managerFilter === 'All'
+      ? dateFilteredTeamLeaves
+      : dateFilteredTeamLeaves.filter((item) => item.status === managerFilter);
+
+  const countByStatus = (status) =>
+    status === 'All'
+      ? dateFilteredTeamLeaves.length
+      : dateFilteredTeamLeaves.filter((item) => item.status === status).length;
+
+  const handleExportCsv = () => {
+    const headers = [
+      'Requester',
+      'User Name',
+      'Designation',
+      'Headquarter',
+      'ID No',
+      'Phone Number',
+      'Email',
+      'Leave Type',
+      'Start Date',
+      'End Date',
+      'Total Days',
+      'Status',
+      'Reason',
+    ];
+    const rows = filteredTeamLeaves.map((item) => [
+      formatRequesterLabel(
+        item.userName,
+        item.designation,
+        item.headquarter,
+        item.requesterLabel || item.userEmail
+      ),
+      item.userName || '',
+      item.designation || '',
+      item.headquarter || '',
+      item.idNo || '',
+      item.phoneNumber || '',
+      item.userEmail || '',
+      item.leaveType || '',
+      item.startDate || '',
+      item.endDate || '',
+      item.totalDays || calcDays(item.startDate, item.endDate),
+      item.status || '',
+      item.reason || '',
+    ]);
+
+    const csvContent =
+      '\uFEFF' +
+      [headers, ...rows].map((row) => row.map(escapeCsvCell).join(',')).join('\n');
+
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const stamp = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.setAttribute('download', `team-leave-${managerFilter.toLowerCase()}-${stamp}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    setMsg(`Exported ${filteredTeamLeaves.length} row(s) to CSV.`);
+  };
+
   if (!user) {
     return (
       <div style={{ maxWidth: 400, margin: '48px auto', padding: 16, fontFamily: 'sans-serif' }}>
@@ -425,16 +502,6 @@ export default function App() {
 
   const previewDays = calcDays(startDate, endDate);
   const selectedRemaining = remainingByType[leaveType] ?? 0;
-
-  const filteredTeamLeaves =
-    managerFilter === 'All'
-      ? teamLeaves
-      : teamLeaves.filter((item) => item.status === managerFilter);
-
-  const countByStatus = (status) =>
-    status === 'All'
-      ? teamLeaves.length
-      : teamLeaves.filter((item) => item.status === status).length;
 
   const currentUserLabel = formatRequesterLabel(
     profile?.userName,
@@ -589,7 +656,72 @@ export default function App() {
 
       {isManager && (
         <div style={{ marginTop: 32, paddingTop: 20, borderTop: '1px solid #ddd' }}>
-          <h3>Team Requests (Manager)</h3>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 8,
+              flexWrap: 'wrap',
+              marginBottom: 10,
+            }}
+          >
+            <h3 style={{ margin: 0 }}>Team Requests (Manager)</h3>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={filteredTeamLeaves.length === 0}
+              style={{
+                padding: '6px 10px',
+                borderRadius: 6,
+                border: '1px solid #ccc',
+                background: '#f4f4f4',
+                cursor: filteredTeamLeaves.length === 0 ? 'not-allowed' : 'pointer',
+              }}
+            >
+              Export CSV ({filteredTeamLeaves.length})
+            </button>
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr auto',
+              gap: 8,
+              marginBottom: 12,
+              alignItems: 'end',
+            }}
+          >
+            <label style={{ display: 'grid', gap: 4, fontSize: 12 }}>
+              <span>From</span>
+              <input
+                type="date"
+                value={filterFrom}
+                onChange={(e) => setFilterFrom(e.target.value)}
+              />
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: 12 }}>
+              <span>To</span>
+              <input
+                type="date"
+                value={filterTo}
+                min={filterFrom || undefined}
+                onChange={(e) => setFilterTo(e.target.value)}
+              />
+            </label>
+            {(filterFrom || filterTo) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFilterFrom('');
+                  setFilterTo('');
+                }}
+                style={{ padding: '6px 8px' }}
+              >
+                Clear
+              </button>
+            )}
+          </div>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
             {STATUS_FILTERS.map((tab) => {
