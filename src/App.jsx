@@ -8,6 +8,8 @@ import {
 import {
   collection,
   addDoc,
+  deleteDoc,
+  doc,
   query,
   where,
   onSnapshot,
@@ -28,6 +30,7 @@ export default function App() {
   const [reason, setReason] = useState('');
   const [leaves, setLeaves] = useState([]);
   const [msg, setMsg] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (current) => {
@@ -75,7 +78,9 @@ export default function App() {
 
   const handleLeaveSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     setMsg('');
+    setSubmitting(true);
     try {
       await addDoc(collection(db, 'leaveRequests'), {
         userId: user.uid,
@@ -93,6 +98,18 @@ export default function App() {
       setMsg('Leave request submitted.');
     } catch (err) {
       setMsg(`Error: ${err.message}`);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleDelete = async (id) => {
+    setMsg('');
+    try {
+      await deleteDoc(doc(db, 'leaveRequests', id));
+      setMsg('Request deleted.');
+    } catch (err) {
+      setMsg(`Delete error: ${err.message}`);
     }
   };
 
@@ -157,7 +174,9 @@ export default function App() {
           onChange={(e) => setReason(e.target.value)}
           required
         />
-        <button type="submit">Submit Leave Request</button>
+        <button type="submit" disabled={submitting}>
+          {submitting ? 'Submitting...' : 'Submit Leave Request'}
+        </button>
       </form>
       {msg && <p>{msg}</p>}
 
@@ -167,10 +186,24 @@ export default function App() {
       ) : (
         <ul style={{ paddingLeft: 18 }}>
           {leaves.map((item) => (
-            <li key={item.id} style={{ marginBottom: 8 }}>
-              <strong>{item.leaveType}</strong> ({item.startDate} to {item.endDate}) — {item.status}
-              <br />
-              <small>{item.reason}</small>
+            <li
+              key={item.id}
+              style={{
+                marginBottom: 12,
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'flex-start',
+                gap: 12,
+              }}
+            >
+              <div>
+                <strong>{item.leaveType}</strong> ({item.startDate} to {item.endDate}) — {item.status}
+                <br />
+                <small>{item.reason}</small>
+              </div>
+              <button type="button" onClick={() => handleDelete(item.id)}>
+                Delete
+              </button>
             </li>
           ))}
         </ul>
