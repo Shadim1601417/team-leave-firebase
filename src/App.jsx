@@ -17,6 +17,12 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
 
+const ANNUAL_QUOTA = {
+  Casual: 10,
+  Sick: 14,
+  Earned: 15,
+};
+
 function calcDays(start, end) {
   if (!start || !end) return 0;
   const s = new Date(`${start}T00:00:00`);
@@ -68,6 +74,25 @@ export default function App() {
     return unsub;
   }, [user]);
 
+  const currentYear = new Date().getFullYear();
+
+  const usedByType = { Casual: 0, Sick: 0, Earned: 0 };
+  for (const item of leaves) {
+    if (item.status === 'Rejected') continue;
+    const yr = item.startDate ? Number(item.startDate.slice(0, 4)) : currentYear;
+    if (yr !== currentYear) continue;
+    const days = item.totalDays || calcDays(item.startDate, item.endDate);
+    if (usedByType[item.leaveType] !== undefined) {
+      usedByType[item.leaveType] += days;
+    }
+  }
+
+  const remainingByType = {
+    Casual: Math.max(0, ANNUAL_QUOTA.Casual - usedByType.Casual),
+    Sick: Math.max(0, ANNUAL_QUOTA.Sick - usedByType.Sick),
+    Earned: Math.max(0, ANNUAL_QUOTA.Earned - usedByType.Earned),
+  };
+
   const handleStartChange = (value) => {
     setStartDate(value);
     if (!endDate || endDate < value) {
@@ -97,6 +122,11 @@ export default function App() {
     const totalDays = calcDays(startDate, endDate);
     if (totalDays <= 0) {
       setMsg('End date must be on or after start date.');
+      return;
+    }
+    const available = remainingByType[leaveType] ?? 0;
+    if (totalDays > available) {
+      setMsg(`Not enough ${leaveType} balance. Remaining: ${available} day(s).`);
       return;
     }
     setMsg('');
@@ -171,6 +201,7 @@ export default function App() {
   }
 
   const previewDays = calcDays(startDate, endDate);
+  const selectedRemaining = remainingByType[leaveType] ?? 0;
 
   return (
     <div style={{ maxWidth: 520, margin: '32px auto', padding: 16, fontFamily: 'sans-serif' }}>
@@ -182,15 +213,41 @@ export default function App() {
         <button onClick={() => signOut(auth)}>Sign Out</button>
       </div>
 
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(3, 1fr)',
+          gap: 8,
+          marginTop: 16,
+          padding: 12,
+          border: '1px solid #ddd',
+          borderRadius: 8,
+        }}
+      >
+        {Object.keys(ANNUAL_QUOTA).map((type) => (
+          <div key={type} style={{ textAlign: 'center' }}>
+            <div style={{ fontSize: 12, color: '#555' }}>{type}</div>
+            <div style={{ fontSize: 18, fontWeight: 700 }}>{remainingByType[type]}d</div>
+            <div style={{ fontSize: 11, color: '#777' }}>
+              Used {usedByType[type]}/{ANNUAL_QUOTA[type]}
+            </div>
+          </div>
+        ))}
+      </div>
+
       <form onSubmit={handleLeaveSubmit} style={{ display: 'grid', gap: 10, marginTop: 20 }}>
         <label style={{ display: 'grid', gap: 4 }}>
           <span>Leave Type</span>
           <select value={leaveType} onChange={(e) => setLeaveType(e.target.value)}>
-            <option value="Casual">Casual Leave</option>
-            <option value="Sick">Sick Leave</option>
-            <option value="Earned">Earned Leave</option>
+            <option value="Casual">Casual Leave ({remainingByType.Casual}d left)</option>
+            <option value="Sick">Sick Leave ({remainingByType.Sick}d left)</option>
+            <option value="Earned">Earned Leave ({remainingByType.Earned}d left)</option>
           </select>
         </label>
+
+        <small>
+          Available {leaveType} balance ({currentYear}): <strong>{selectedRemaining} day(s)</strong>
+        </small>
 
         <label style={{ display: 'grid', gap: 4 }}>
           <span>From Date (ছুটি শুরু)</span>
@@ -214,8 +271,9 @@ export default function App() {
         </label>
 
         {previewDays > 0 && (
-          <small>
+          <small style={{ color: previewDays > selectedRemaining ? 'crimson' : 'inherit' }}>
             Total Days: <strong>{previewDays}</strong>
+            {previewDays > selectedRemaining ? ' (Exceeds remaining balance)' : ''}
           </small>
         )}
 
