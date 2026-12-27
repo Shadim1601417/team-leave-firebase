@@ -17,6 +17,14 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
 
+function calcDays(start, end) {
+  if (!start || !end) return 0;
+  const s = new Date(`${start}T00:00:00`);
+  const e = new Date(`${end}T00:00:00`);
+  const diff = Math.round((e - s) / (1000 * 60 * 60 * 24)) + 1;
+  return diff > 0 ? diff : 0;
+}
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [mode, setMode] = useState('login');
@@ -60,6 +68,13 @@ export default function App() {
     return unsub;
   }, [user]);
 
+  const handleStartChange = (value) => {
+    setStartDate(value);
+    if (!endDate || endDate < value) {
+      setEndDate(value);
+    }
+  };
+
   const handleAuth = async (e) => {
     e.preventDefault();
     setAuthError('');
@@ -79,6 +94,11 @@ export default function App() {
   const handleLeaveSubmit = async (e) => {
     e.preventDefault();
     if (submitting) return;
+    const totalDays = calcDays(startDate, endDate);
+    if (totalDays <= 0) {
+      setMsg('End date must be on or after start date.');
+      return;
+    }
     setMsg('');
     setSubmitting(true);
     try {
@@ -88,6 +108,7 @@ export default function App() {
         leaveType,
         startDate,
         endDate,
+        totalDays,
         reason: reason.trim(),
         status: 'Pending',
         createdAt: serverTimestamp(),
@@ -149,6 +170,8 @@ export default function App() {
     );
   }
 
+  const previewDays = calcDays(startDate, endDate);
+
   return (
     <div style={{ maxWidth: 520, margin: '32px auto', padding: 16, fontFamily: 'sans-serif' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -160,13 +183,42 @@ export default function App() {
       </div>
 
       <form onSubmit={handleLeaveSubmit} style={{ display: 'grid', gap: 10, marginTop: 20 }}>
-        <select value={leaveType} onChange={(e) => setLeaveType(e.target.value)}>
-          <option value="Casual">Casual Leave</option>
-          <option value="Sick">Sick Leave</option>
-          <option value="Earned">Earned Leave</option>
-        </select>
-        <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
-        <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
+        <label style={{ display: 'grid', gap: 4 }}>
+          <span>Leave Type</span>
+          <select value={leaveType} onChange={(e) => setLeaveType(e.target.value)}>
+            <option value="Casual">Casual Leave</option>
+            <option value="Sick">Sick Leave</option>
+            <option value="Earned">Earned Leave</option>
+          </select>
+        </label>
+
+        <label style={{ display: 'grid', gap: 4 }}>
+          <span>From Date (ছুটি শুরু)</span>
+          <input
+            type="date"
+            value={startDate}
+            onChange={(e) => handleStartChange(e.target.value)}
+            required
+          />
+        </label>
+
+        <label style={{ display: 'grid', gap: 4 }}>
+          <span>To Date (ছুটি শেষ)</span>
+          <input
+            type="date"
+            value={endDate}
+            min={startDate || undefined}
+            onChange={(e) => setEndDate(e.target.value)}
+            required
+          />
+        </label>
+
+        {previewDays > 0 && (
+          <small>
+            Total Days: <strong>{previewDays}</strong>
+          </small>
+        )}
+
         <input
           type="text"
           placeholder="Reason"
@@ -197,7 +249,8 @@ export default function App() {
               }}
             >
               <div>
-                <strong>{item.leaveType}</strong> ({item.startDate} to {item.endDate}) — {item.status}
+                <strong>{item.leaveType}</strong> ({item.startDate} to {item.endDate}
+                {item.totalDays ? ` • ${item.totalDays}d` : ''}) — {item.status}
                 <br />
                 <small>{item.reason}</small>
               </div>
