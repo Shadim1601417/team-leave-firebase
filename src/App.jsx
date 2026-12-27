@@ -46,6 +46,34 @@ function formatRequesterLabel(name, designation, headquarter, fallbackEmail = ''
   return fallbackEmail;
 }
 
+function readCachedProfile(uid) {
+  if (!uid) return null;
+  try {
+    const raw = localStorage.getItem(`team_leave_profile_${uid}`);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedProfile(uid, data) {
+  if (!uid) return;
+  try {
+    localStorage.setItem(
+      `team_leave_profile_${uid}`,
+      JSON.stringify({
+        userName: data.userName || '',
+        designation: data.designation || '',
+        idNo: data.idNo || '',
+        headquarter: data.headquarter || '',
+        phoneNumber: data.phoneNumber || '',
+      })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [mode, setMode] = useState('login');
@@ -85,11 +113,19 @@ export default function App() {
         setProfile(null);
         return;
       }
+      const cached = readCachedProfile(current.uid);
+      if (cached) setProfile(cached);
       try {
         const snap = await getDoc(doc(db, 'users', current.uid));
-        setProfile(snap.exists() ? snap.data() : null);
+        if (snap.exists()) {
+          const data = snap.data();
+          setProfile(data);
+          writeCachedProfile(current.uid, data);
+        } else if (!cached) {
+          setProfile(null);
+        }
       } catch {
-        setProfile(null);
+        if (!cached) setProfile(null);
       }
     });
     return unsub;
@@ -179,7 +215,12 @@ export default function App() {
           email: cleanEmail,
           createdAt: serverTimestamp(),
         };
-        await setDoc(doc(db, 'users', cred.user.uid), profileData);
+        try {
+          await setDoc(doc(db, 'users', cred.user.uid), profileData);
+        } catch (profileErr) {
+          setAuthError(`Account created, but profile save failed: ${profileErr.message}`);
+        }
+        writeCachedProfile(cred.user.uid, profileData);
         setProfile(profileData);
       } else {
         await signInWithEmailAndPassword(auth, cleanEmail, password);
@@ -209,10 +250,11 @@ export default function App() {
       return;
     }
 
+    const activeProfile = profile || readCachedProfile(user.uid);
     const requesterLabel = formatRequesterLabel(
-      profile?.userName,
-      profile?.designation,
-      profile?.headquarter,
+      activeProfile?.userName,
+      activeProfile?.designation,
+      activeProfile?.headquarter,
       user.email
     );
 
@@ -222,11 +264,11 @@ export default function App() {
       await addDoc(collection(db, 'leaveRequests'), {
         userId: user.uid,
         userEmail: user.email,
-        userName: profile?.userName || '',
-        designation: profile?.designation || '',
-        idNo: profile?.idNo || '',
-        headquarter: profile?.headquarter || '',
-        phoneNumber: profile?.phoneNumber || '',
+        userName: activeProfile?.userName || '',
+        designation: activeProfile?.designation || '',
+        idNo: activeProfile?.idNo || '',
+        headquarter: activeProfile?.headquarter || '',
+        phoneNumber: activeProfile?.phoneNumber || '',
         requesterLabel,
         leaveType,
         startDate,
