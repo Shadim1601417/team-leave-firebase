@@ -284,6 +284,7 @@ export default function App() {
       activeProfile?.headquarter,
       user.email
     );
+    const cleanReason = reason.trim();
 
     setMsg('');
     setSubmitting(true);
@@ -301,14 +302,54 @@ export default function App() {
         startDate,
         endDate,
         totalDays,
-        reason: reason.trim(),
+        reason: cleanReason,
         status: 'Pending',
         createdAt: serverTimestamp(),
       });
+
+      let emailSent = false;
+      try {
+        const serviceId = import.meta.env.VITE_EMAILJS_SERVICE_ID;
+        const templateId = import.meta.env.VITE_EMAILJS_TEMPLATE_ID;
+        const publicKey = import.meta.env.VITE_EMAILJS_PUBLIC_KEY;
+
+        if (serviceId && templateId && publicKey) {
+          const emailRes = await fetch('https://api.emailjs.com/api/v1.0/email/send', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              service_id: serviceId,
+              template_id: templateId,
+              user_id: publicKey,
+              template_params: {
+                to_email: MANAGER_EMAIL,
+                requester: requesterLabel,
+                email: user.email,
+                hq: activeProfile?.headquarter || '',
+                id_no: activeProfile?.idNo || '',
+                phone: activeProfile?.phoneNumber || '',
+                leave_type: leaveType,
+                start_date: startDate,
+                end_date: endDate,
+                total_days: totalDays,
+                reason: cleanReason,
+              },
+            }),
+          });
+          emailSent = emailRes.ok;
+        }
+      } catch {
+        emailSent = false;
+      }
+
       setStartDate('');
       setEndDate('');
       setReason('');
-      setMsg('Leave request submitted.');
+      setMsg(
+        emailSent
+          ? 'Leave request submitted & email notification sent.'
+          : 'Leave request submitted (email notification skipped or failed).'
+      );
     } catch (err) {
       setMsg(`Error: ${err.message}`);
     } finally {
