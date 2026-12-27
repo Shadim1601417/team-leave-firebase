@@ -19,6 +19,7 @@ import {
 import { auth, db } from './firebase';
 
 const MANAGER_EMAIL = 'ahmednitol117@gmail.com';
+const STATUS_FILTERS = ['All', 'Pending', 'Approved', 'Rejected'];
 
 const ANNUAL_QUOTA = {
   Casual: 10,
@@ -47,6 +48,7 @@ export default function App() {
   const [reason, setReason] = useState('');
   const [leaves, setLeaves] = useState([]);
   const [teamLeaves, setTeamLeaves] = useState([]);
+  const [managerFilter, setManagerFilter] = useState('All');
   const [msg, setMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -242,6 +244,16 @@ export default function App() {
   const previewDays = calcDays(startDate, endDate);
   const selectedRemaining = remainingByType[leaveType] ?? 0;
 
+  const filteredTeamLeaves =
+    managerFilter === 'All'
+      ? teamLeaves
+      : teamLeaves.filter((item) => item.status === managerFilter);
+
+  const countByStatus = (status) =>
+    status === 'All'
+      ? teamLeaves.length
+      : teamLeaves.filter((item) => item.status === status).length;
+
   return (
     <div style={{ maxWidth: 560, margin: '32px auto', padding: 16, fontFamily: 'sans-serif' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -376,11 +388,36 @@ export default function App() {
       {isManager && (
         <div style={{ marginTop: 32, paddingTop: 20, borderTop: '1px solid #ddd' }}>
           <h3>Team Requests (Manager)</h3>
-          {teamLeaves.length === 0 ? (
-            <p>No team requests found.</p>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
+            {STATUS_FILTERS.map((tab) => {
+              const active = managerFilter === tab;
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => setManagerFilter(tab)}
+                  style={{
+                    fontWeight: active ? 700 : 400,
+                    background: active ? '#111' : '#f4f4f4',
+                    color: active ? '#fff' : '#111',
+                    border: '1px solid #ccc',
+                    borderRadius: 6,
+                    padding: '6px 10px',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {tab} ({countByStatus(tab)})
+                </button>
+              );
+            })}
+          </div>
+
+          {filteredTeamLeaves.length === 0 ? (
+            <p>No {managerFilter === 'All' ? 'team' : managerFilter.toLowerCase()} requests found.</p>
           ) : (
             <ul style={{ listStyle: 'none', padding: 0, display: 'grid', gap: 12 }}>
-              {teamLeaves.map((item) => (
+              {filteredTeamLeaves.map((item) => (
                 <li
                   key={item.id}
                   style={{
