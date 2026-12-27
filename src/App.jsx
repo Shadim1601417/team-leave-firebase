@@ -51,6 +51,7 @@ export default function App() {
   const [managerFilter, setManagerFilter] = useState('All');
   const [msg, setMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [updatingId, setUpdatingId] = useState('');
 
   const isManager =
     Boolean(user?.email) &&
@@ -195,13 +196,17 @@ export default function App() {
     }
   };
 
-  const handleStatusUpdate = async (id, nextStatus) => {
+  const handleStatusUpdate = async (id, currentStatus, nextStatus) => {
+    if (updatingId || currentStatus === nextStatus) return;
     setMsg('');
+    setUpdatingId(id);
     try {
       await updateDoc(doc(db, 'leaveRequests', id), { status: nextStatus });
       setMsg(`Marked as ${nextStatus}.`);
     } catch (err) {
       setMsg(`Status error: ${err.message}`);
+    } finally {
+      setUpdatingId('');
     }
   };
 
@@ -417,42 +422,57 @@ export default function App() {
             <p>No {managerFilter === 'All' ? 'team' : managerFilter.toLowerCase()} requests found.</p>
           ) : (
             <ul style={{ listStyle: 'none', padding: 0, display: 'grid', gap: 12 }}>
-              {filteredTeamLeaves.map((item) => (
-                <li
-                  key={item.id}
-                  style={{
-                    border: '1px solid #ddd',
-                    borderRadius: 8,
-                    padding: 12,
-                    display: 'grid',
-                    gap: 8,
-                  }}
-                >
-                  <div>
-                    <strong>{item.userEmail || item.userId}</strong>
-                    <br />
-                    {item.leaveType} ({item.startDate} to {item.endDate}
-                    {item.totalDays ? ` • ${item.totalDays}d` : ''}) —{' '}
-                    <strong>{item.status}</strong>
-                    <br />
-                    <small>{item.reason}</small>
-                  </div>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <button
-                      type="button"
-                      onClick={() => handleStatusUpdate(item.id, 'Approved')}
-                    >
-                      Approve
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleStatusUpdate(item.id, 'Rejected')}
-                    >
-                      Reject
-                    </button>
-                  </div>
-                </li>
-              ))}
+              {filteredTeamLeaves.map((item) => {
+                const isBusy = updatingId === item.id;
+                const approveDisabled = isBusy || item.status === 'Approved';
+                const rejectDisabled = isBusy || item.status === 'Rejected';
+                return (
+                  <li
+                    key={item.id}
+                    style={{
+                      border: '1px solid #ddd',
+                      borderRadius: 8,
+                      padding: 12,
+                      display: 'grid',
+                      gap: 8,
+                    }}
+                  >
+                    <div>
+                      <strong>{item.userEmail || item.userId}</strong>
+                      <br />
+                      {item.leaveType} ({item.startDate} to {item.endDate}
+                      {item.totalDays ? ` • ${item.totalDays}d` : ''}) —{' '}
+                      <strong>{item.status}</strong>
+                      <br />
+                      <small>{item.reason}</small>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button
+                        type="button"
+                        disabled={approveDisabled}
+                        onClick={() => handleStatusUpdate(item.id, item.status, 'Approved')}
+                        style={{
+                          opacity: approveDisabled ? 0.5 : 1,
+                          cursor: approveDisabled ? 'not-allowed' : 'pointer',
+                        }}
+                      >
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        disabled={rejectDisabled}
+                        onClick={() => handleStatusUpdate(item.id, item.status, 'Rejected')}
+                        style={{
+                          opacity: rejectDisabled ? 0.5 : 1,
+                          cursor: rejectDisabled ? 'not-allowed' : 'pointer',
+                        }}
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
