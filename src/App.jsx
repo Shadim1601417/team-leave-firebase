@@ -10,6 +10,8 @@ import {
   addDoc,
   deleteDoc,
   updateDoc,
+  setDoc,
+  getDoc,
   doc,
   query,
   where,
@@ -35,12 +37,31 @@ function calcDays(start, end) {
   return diff > 0 ? diff : 0;
 }
 
+function formatRequesterLabel(name, designation, headquarter, fallbackEmail = '') {
+  const cleanName = (name || '').trim().replace(/\s+/g, ' ');
+  const cleanDesig = (designation || '').trim().replace(/\s+/g, '');
+  const cleanHq = (headquarter || '').trim().replace(/\s+/g, ' ');
+  const parts = [cleanName, cleanDesig, cleanHq].filter(Boolean);
+  if (parts.length > 0) return parts.join('_');
+  return fallbackEmail;
+}
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [mode, setMode] = useState('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState('');
+
+  // Signup profile fields
+  const [userName, setUserName] = useState('');
+  const [designation, setDesignation] = useState('SPO');
+  const [idNo, setIdNo] = useState('');
+  const [headquarter, setHeadquarter] = useState('');
+  const [phoneNumber, setPhoneNumber] = useState('');
+
+  // Loaded profile for signed-in user
+  const [profile, setProfile] = useState(null);
 
   const [leaveType, setLeaveType] = useState('Casual');
   const [startDate, setStartDate] = useState('');
@@ -58,8 +79,18 @@ export default function App() {
     user.email.trim().toLowerCase() === MANAGER_EMAIL.trim().toLowerCase();
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (current) => {
+    const unsub = onAuthStateChanged(auth, async (current) => {
       setUser(current);
+      if (!current) {
+        setProfile(null);
+        return;
+      }
+      try {
+        const snap = await getDoc(doc(db, 'users', current.uid));
+        setProfile(snap.exists() ? snap.data() : null);
+      } catch {
+        setProfile(null);
+      }
     });
     return unsub;
   }, []);
@@ -131,14 +162,34 @@ export default function App() {
   const handleAuth = async (e) => {
     e.preventDefault();
     setAuthError('');
+    const cleanEmail = email.trim();
     try {
       if (mode === 'signup') {
-        await createUserWithEmailAndPassword(auth, email.trim(), password);
+        if (!userName.trim() || !headquarter.trim() || !phoneNumber.trim()) {
+          setAuthError('User Name, Headquarter, and Phone Number are required.');
+          return;
+        }
+        const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+        const profileData = {
+          userName: userName.trim(),
+          designation,
+          idNo: idNo.trim(),
+          headquarter: headquarter.trim(),
+          phoneNumber: phoneNumber.trim(),
+          email: cleanEmail,
+          createdAt: serverTimestamp(),
+        };
+        await setDoc(doc(db, 'users', cred.user.uid), profileData);
+        setProfile(profileData);
       } else {
-        await signInWithEmailAndPassword(auth, email.trim(), password);
+        await signInWithEmailAndPassword(auth, cleanEmail, password);
       }
       setEmail('');
       setPassword('');
+      setUserName('');
+      setIdNo('');
+      setHeadquarter('');
+      setPhoneNumber('');
     } catch (err) {
       setAuthError(err.message);
     }
@@ -157,12 +208,26 @@ export default function App() {
       setMsg(`Not enough ${leaveType} balance. Remaining: ${available} day(s).`);
       return;
     }
+
+    const requesterLabel = formatRequesterLabel(
+      profile?.userName,
+      profile?.designation,
+      profile?.headquarter,
+      user.email
+    );
+
     setMsg('');
     setSubmitting(true);
     try {
       await addDoc(collection(db, 'leaveRequests'), {
         userId: user.uid,
         userEmail: user.email,
+        userName: profile?.userName || '',
+        designation: profile?.designation || '',
+        idNo: profile?.idNo || '',
+        headquarter: profile?.headquarter || '',
+        phoneNumber: profile?.phoneNumber || '',
+        requesterLabel,
         leaveType,
         startDate,
         endDate,
@@ -212,9 +277,47 @@ export default function App() {
 
   if (!user) {
     return (
-      <div style={{ maxWidth: 380, margin: '48px auto', padding: 16, fontFamily: 'sans-serif' }}>
-        <h2>Team Leave — {mode === 'login' ? 'Sign In' : 'Sign Up'}</h2>
+      <div style={{ maxWidth: 400, margin: '48px auto', padding: 16, fontFamily: 'sans-serif' }}>
+        <h2>Team Leave — {mode === 'login' ? 'Sign In' : 'Create Account'}</h2>
         <form onSubmit={handleAuth} style={{ display: 'grid', gap: 10 }}>
+          {mode === 'signup' && (
+            <>
+              <input
+                type="text"
+                placeholder="1) User Name"
+                value={userName}
+                onChange={(e) => setUserName(e.target.value)}
+                required
+              />
+              <label style={{ display: 'grid', gap: 4 }}>
+                <span>2) Designation</span>
+                <select value={designation} onChange={(e) => setDesignation(e.target.value)}>
+                  <option value="SPO">SPO</option>
+                  <option value="MDs">MDs</option>
+                </select>
+              </label>
+              <input
+                type="text"
+                placeholder="3) ID No (If any)"
+                value={idNo}
+                onChange={(e) => setIdNo(e.target.value)}
+              />
+              <input
+                type="text"
+                placeholder="4) Headquarter"
+                value={headquarter}
+                onChange={(e) => setHeadquarter(e.target.value)}
+                required
+              />
+              <input
+                type="tel"
+                placeholder="5) Phone Number"
+                value={phoneNumber}
+                onChange={(e) => setPhoneNumber(e.target.value)}
+                required
+              />
+            </>
+          )}
           <input
             type="email"
             placeholder="Email"
@@ -229,7 +332,9 @@ export default function App() {
             onChange={(e) => setPassword(e.target.value)}
             required
           />
-          <button type="submit">{mode === 'login' ? 'Sign In' : 'Create Account'}</button>
+          <button type="submit">
+            {mode === 'login' ? 'Sign In' : 'Create Account'}
+          </button>
         </form>
         {authError && <p style={{ color: 'crimson' }}>{authError}</p>}
         <button
@@ -259,14 +364,34 @@ export default function App() {
       ? teamLeaves.length
       : teamLeaves.filter((item) => item.status === status).length;
 
+  const currentUserLabel = formatRequesterLabel(
+    profile?.userName,
+    profile?.designation,
+    profile?.headquarter,
+    ''
+  );
+
   return (
     <div style={{ maxWidth: 560, margin: '32px auto', padding: 16, fontFamily: 'sans-serif' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
           <h2 style={{ margin: 0 }}>Team Leave</h2>
           <small>
-            {user.email} {isManager ? '• Manager' : ''}
+            {currentUserLabel ? `${currentUserLabel} • ${user.email}` : user.email}{' '}
+            {isManager ? '• Manager' : ''}
           </small>
+          {profile && (profile.idNo || profile.phoneNumber) && (
+            <div>
+              <small style={{ color: '#555' }}>
+                {[
+                  profile.idNo && `ID: ${profile.idNo}`,
+                  profile.phoneNumber,
+                ]
+                  .filter(Boolean)
+                  .join(' | ')}
+              </small>
+            </div>
+          )}
         </div>
         <button onClick={() => signOut(auth)}>Sign Out</button>
       </div>
@@ -426,6 +551,13 @@ export default function App() {
                 const isBusy = updatingId === item.id;
                 const approveDisabled = isBusy || item.status === 'Approved';
                 const rejectDisabled = isBusy || item.status === 'Rejected';
+                const headerLabel = formatRequesterLabel(
+                  item.userName,
+                  item.designation,
+                  item.headquarter,
+                  item.requesterLabel || item.userEmail
+                );
+
                 return (
                   <li
                     key={item.id}
@@ -438,7 +570,17 @@ export default function App() {
                     }}
                   >
                     <div>
-                      <strong>{item.userEmail || item.userId}</strong>
+                      <strong>{headerLabel}</strong>
+                      <br />
+                      <small style={{ color: '#555' }}>
+                        {[
+                          item.idNo && `ID: ${item.idNo}`,
+                          item.phoneNumber,
+                          item.userEmail,
+                        ]
+                          .filter(Boolean)
+                          .join(' • ')}
+                      </small>
                       <br />
                       {item.leaveType} ({item.startDate} to {item.endDate}
                       {item.totalDays ? ` • ${item.totalDays}d` : ''}) —{' '}
