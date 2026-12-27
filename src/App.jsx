@@ -9,6 +9,7 @@ import {
   collection,
   addDoc,
   deleteDoc,
+  updateDoc,
   doc,
   query,
   where,
@@ -16,6 +17,8 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import { auth, db } from './firebase';
+
+const MANAGER_EMAIL = 'ahmednitol117@gmail.com';
 
 const ANNUAL_QUOTA = {
   Casual: 10,
@@ -43,8 +46,13 @@ export default function App() {
   const [endDate, setEndDate] = useState('');
   const [reason, setReason] = useState('');
   const [leaves, setLeaves] = useState([]);
+  const [teamLeaves, setTeamLeaves] = useState([]);
   const [msg, setMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const isManager =
+    Boolean(user?.email) &&
+    user.email.trim().toLowerCase() === MANAGER_EMAIL.trim().toLowerCase();
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (current) => {
@@ -73,6 +81,23 @@ export default function App() {
     );
     return unsub;
   }, [user]);
+
+  useEffect(() => {
+    if (!user || !isManager) {
+      setTeamLeaves([]);
+      return;
+    }
+    const unsub = onSnapshot(
+      collection(db, 'leaveRequests'),
+      (snap) => {
+        const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        rows.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+        setTeamLeaves(rows);
+      },
+      (err) => setMsg(`Manager load error: ${err.message}`)
+    );
+    return unsub;
+  }, [user, isManager]);
 
   const currentYear = new Date().getFullYear();
 
@@ -164,6 +189,16 @@ export default function App() {
     }
   };
 
+  const handleStatusUpdate = async (id, nextStatus) => {
+    setMsg('');
+    try {
+      await updateDoc(doc(db, 'leaveRequests', id), { status: nextStatus });
+      setMsg(`Marked as ${nextStatus}.`);
+    } catch (err) {
+      setMsg(`Status error: ${err.message}`);
+    }
+  };
+
   if (!user) {
     return (
       <div style={{ maxWidth: 380, margin: '48px auto', padding: 16, fontFamily: 'sans-serif' }}>
@@ -204,11 +239,13 @@ export default function App() {
   const selectedRemaining = remainingByType[leaveType] ?? 0;
 
   return (
-    <div style={{ maxWidth: 520, margin: '32px auto', padding: 16, fontFamily: 'sans-serif' }}>
+    <div style={{ maxWidth: 560, margin: '32px auto', padding: 16, fontFamily: 'sans-serif' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
           <h2 style={{ margin: 0 }}>Team Leave</h2>
-          <small>{user.email}</small>
+          <small>
+            {user.email} {isManager ? '• Manager' : ''}
+          </small>
         </div>
         <button onClick={() => signOut(auth)}>Sign Out</button>
       </div>
@@ -318,6 +355,54 @@ export default function App() {
             </li>
           ))}
         </ul>
+      )}
+
+      {isManager && (
+        <div style={{ marginTop: 32, paddingTop: 20, borderTop: '1px solid #ddd' }}>
+          <h3>Team Requests (Manager)</h3>
+          {teamLeaves.length === 0 ? (
+            <p>No team requests found.</p>
+          ) : (
+            <ul style={{ listStyle: 'none', padding: 0, display: 'grid', gap: 12 }}>
+              {teamLeaves.map((item) => (
+                <li
+                  key={item.id}
+                  style={{
+                    border: '1px solid #ddd',
+                    borderRadius: 8,
+                    padding: 12,
+                    display: 'grid',
+                    gap: 8,
+                  }}
+                >
+                  <div>
+                    <strong>{item.userEmail || item.userId}</strong>
+                    <br />
+                    {item.leaveType} ({item.startDate} to {item.endDate}
+                    {item.totalDays ? ` • ${item.totalDays}d` : ''}) —{' '}
+                    <strong>{item.status}</strong>
+                    <br />
+                    <small>{item.reason}</small>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      type="button"
+                      onClick={() => handleStatusUpdate(item.id, 'Approved')}
+                    >
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleStatusUpdate(item.id, 'Rejected')}
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </div>
   );
