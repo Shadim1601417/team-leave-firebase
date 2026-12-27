@@ -10,7 +10,6 @@ import {
   addDoc,
   query,
   where,
-  orderBy,
   onSnapshot,
   serverTimestamp,
 } from 'firebase/firestore';
@@ -44,12 +43,17 @@ export default function App() {
     }
     const q = query(
       collection(db, 'leaveRequests'),
-      where('userId', '==', user.uid),
-      orderBy('createdAt', 'desc')
+      where('userId', '==', user.uid)
     );
-    const unsub = onSnapshot(q, (snap) => {
-      setLeaves(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-    });
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        rows.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+        setLeaves(rows);
+      },
+      (err) => setMsg(`Load error: ${err.message}`)
+    );
     return unsub;
   }, [user]);
 
